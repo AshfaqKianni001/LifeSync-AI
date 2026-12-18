@@ -1,0 +1,6 @@
+{
+  "name": "LifeSync AI",
+  "description": "One platform. Your entire life. An intelligent personal operating system uniting personal finance, university academics, productivity, family coordination, Islamic lifestyle, and autonomous multi-agent AI.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
