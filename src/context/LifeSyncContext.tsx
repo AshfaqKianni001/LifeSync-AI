@@ -66,6 +66,7 @@ interface LifeSyncContextValue {
   resetDemoMode: () => void;
   completeOnboarding: (updates: Partial<UserProfile>) => Promise<void>;
   updateProfile: (updates: Partial<UserProfile>) => Promise<void>;
+  saveProfileAvatar: (dataUrl: string | null) => Promise<void>;
   addTransaction: (tx: Omit<Transaction, 'id' | 'ownerId'>) => Promise<void>;
   deleteTransaction: (id: string) => Promise<void>;
   addBudget: (b: Omit<Budget, 'id' | 'ownerId'>) => Promise<void>;
@@ -226,6 +227,19 @@ export const LifeSyncProvider: React.FC<{ children: React.ReactNode }> = ({ chil
                 ? savedWidgets
                 : ['briefing', 'finance', 'schedule', 'academics', 'habits', 'prayer', 'predictions'],
           };
+        }
+
+        // Load optional user-uploaded avatar stored separately to keep users/{uid} compact
+        try {
+          const avatarSnap = await getDoc(doc(db, `users/${uid}/profileMedia/avatar`));
+          if (avatarSnap.exists()) {
+            const avatarData = avatarSnap.data();
+            if (typeof avatarData.dataUrl === 'string' && avatarData.dataUrl.startsWith('data:image/')) {
+              profile.avatarUrl = avatarData.dataUrl;
+            }
+          }
+        } catch {
+          // Non-blocking optional avatar load
         }
 
       const fetchSub = async <T,>(subName: string, mapper: (id: string, data: Record<string, unknown>) => T): Promise<T[]> => {
@@ -615,6 +629,43 @@ export const LifeSyncProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         );
       } catch (err) {
         handleFirestoreError(err, OperationType.UPDATE, `users/${uid}`);
+      }
+    }
+  };
+
+  const saveProfileAvatar = async (dataUrl: string | null) => {
+    setState((prev) => ({
+      ...prev,
+      profile: {
+        ...prev.profile,
+        avatarUrl: dataUrl || undefined,
+      },
+    }));
+    if (firebaseUser && !isDemoMode) {
+      const uid = firebaseUser.uid;
+      const pathStr = `users/${uid}/profileMedia/avatar`;
+      const avatarRef = doc(db, pathStr);
+      try {
+        if (!dataUrl) {
+          await deleteDoc(avatarRef);
+        } else {
+          const existing = await getDoc(avatarRef);
+          if (existing.exists()) {
+            await updateDoc(avatarRef, {
+              dataUrl,
+              updatedAt: serverTimestamp(),
+            });
+          } else {
+            await setDoc(avatarRef, {
+              ownerId: uid,
+              dataUrl,
+              createdAt: serverTimestamp(),
+              updatedAt: serverTimestamp(),
+            });
+          }
+        }
+      } catch (err) {
+        handleFirestoreError(err, dataUrl ? OperationType.WRITE : OperationType.DELETE, pathStr);
       }
     }
   };
@@ -1207,10 +1258,10 @@ export const LifeSyncProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       const runRecord: AgentRun = {
         id: newId('ar'),
         ownerId: state.profile.uid,
-        agentName: agentFocus,
-        prompt: message.slice(0, 500),
-        recommendation: String(data.dailyBriefing || data.reply || '').slice(0, 4000),
-        latencyMs: Number(data.latencyMs || 400),
+        agentName: (agentFocus || 'Master Orchestration').slice(0, 80),
+        prompt: message.trim().slice(0, 1000) || 'Assistant query',
+        recommendation: String(data.dailyBriefing || data.reply || 'Orchestration completed.').slice(0, 8000),
+        latencyMs: Math.max(0, Math.min(600000, Number(data.latencyMs || 400))),
         createdAt: new Date().toISOString(),
       };
 
@@ -1220,15 +1271,19 @@ export const LifeSyncProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       }));
 
       if (firebaseUser && !isDemoMode) {
-        const pathStr = `users/${firebaseUser.uid}/agentRuns/${runRecord.id}`;
-        await setDoc(doc(db, pathStr), {
-          ownerId: firebaseUser.uid,
-          agentName: runRecord.agentName,
-          prompt: runRecord.prompt,
-          recommendation: runRecord.recommendation,
-          latencyMs: runRecord.latencyMs,
-          createdAt: serverTimestamp(),
-        });
+        try {
+          const pathStr = `users/${firebaseUser.uid}/agentRuns/${runRecord.id}`;
+          await setDoc(doc(db, pathStr), {
+            ownerId: firebaseUser.uid,
+            agentName: runRecord.agentName,
+            prompt: runRecord.prompt,
+            recommendation: runRecord.recommendation,
+            latencyMs: runRecord.latencyMs,
+            createdAt: serverTimestamp(),
+          });
+        } catch {
+          // Non-blocking agent telemetry persistence
+        }
       }
 
       await ingestPipelineEvent('ai.orchestration_completed', 'agents', `${agentFocus} coordinated ${data.involvedAgents?.length ?? 1} agents`);
@@ -1315,6 +1370,7 @@ export const LifeSyncProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       'notifications',
       'pipelineEvents',
       'agentRuns',
+      'profileMedia',
     ];
     for (const sub of subcollections) {
       const snap = await getDocs(collection(db, `users/${uid}/${sub}`));
@@ -1344,6 +1400,7 @@ export const LifeSyncProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       resetDemoMode,
       completeOnboarding,
       updateProfile,
+      saveProfileAvatar,
       addTransaction,
       deleteTransaction,
       addBudget,

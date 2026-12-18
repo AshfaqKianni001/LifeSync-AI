@@ -311,6 +311,18 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["authorId", "kind", "title", "completed", "createdAt", "updatedAt"]
+    },
+    "ProfileMedia": {
+      "title": "ProfileMedia",
+      "description": "Compact user-uploaded profile avatar data URL stored separately from the main user profile.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "dataUrl": { "type": "string", "minLength": 20, "maxLength": 80000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "dataUrl", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -377,6 +389,10 @@
     "/users/{userId}/agentRuns/{runId}": {
       "schema": { "$ref": "#/entities/AgentRun" },
       "description": "Multi-agent orchestration execution history."
+    },
+    "/users/{userId}/profileMedia/{mediaId}": {
+      "schema": { "$ref": "#/entities/ProfileMedia" },
+      "description": "User-uploaded compact profile avatar asset."
     },
     "/families/{familyId}": {
       "schema": { "$ref": "#/entities/FamilyWorkspace" },

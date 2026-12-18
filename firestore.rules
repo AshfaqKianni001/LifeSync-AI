@@ -267,6 +267,16 @@ service cloud.firestore {
         && data.createdAt is timestamp;
     }
 
+    function isValidProfileMedia(data) {
+      return data.keys().hasAll(['ownerId', 'dataUrl', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'dataUrl', 'createdAt', 'updatedAt'])
+        && isValidId(data.ownerId) && data.ownerId == request.auth.uid
+        && isValidStr(data.dataUrl, 20, 80000)
+        && data.dataUrl.matches('^data:image\\/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$')
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     function isValidFamilyWorkspace(data) {
       return data.keys().hasAll(['name', 'ownerId', 'monthlySharedBudget', 'createdAt', 'updatedAt'])
         && data.keys().hasOnly(['name', 'ownerId', 'monthlySharedBudget', 'createdAt', 'updatedAt'])
@@ -474,6 +484,17 @@ service cloud.firestore {
           && incoming().ownerId == existing().ownerId && incoming().createdAt == existing().createdAt
           && incoming().diff(existing()).affectedKeys().hasOnly(['recommendation', 'latencyMs']);
         allow delete: if isValidId(userId) && isValidId(runId) && isOwner(userId);
+      }
+
+      match /profileMedia/{mediaId} {
+        allow get: if isValidId(userId) && isValidId(mediaId) && isOwner(userId);
+        allow list: if isOwner(userId);
+        allow create: if isValidId(userId) && isValidId(mediaId) && isOwner(userId) && isValidProfileMedia(incoming())
+          && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+        allow update: if isValidId(userId) && isValidId(mediaId) && isOwner(userId) && isValidProfileMedia(incoming())
+          && incoming().ownerId == existing().ownerId && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['dataUrl', 'updatedAt']);
+        allow delete: if isValidId(userId) && isValidId(mediaId) && isOwner(userId);
       }
     }
 

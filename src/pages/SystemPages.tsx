@@ -1,8 +1,9 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
-import { Award, Bell, Check, Download, ShieldAlert, Trash2 } from 'lucide-react';
+import { Award, Bell, Camera, Check, Download, Loader2, ShieldAlert, Trash2, Upload } from 'lucide-react';
 import { useLifeSync } from '../context/LifeSyncContext';
 import { formatMoney } from '../lib/currency';
+import { resizeImageToAvatarDataUrl } from '../lib/imageUtils';
 import { PAKISTAN_CITIES, PRAYER_METHODS } from '../lib/prayerTimes';
 import { computeProductivityScore, forecastMonthlyExpenses } from '../lib/predictions';
 import type { CurrencyCode } from '../types/lifesync';
@@ -309,11 +310,21 @@ export const SettingsPage: React.FC = () => {
 };
 
 export const UserProfilePage: React.FC = () => {
-  const { state, updateProfile } = useLifeSync();
+  const { state, updateProfile, saveProfileAvatar } = useLifeSync();
   const [name, setName] = useState(state.profile.displayName);
   const [uni, setUni] = useState(state.profile.university);
   const [sem, setSem] = useState(state.profile.semester);
   const [imgErr, setImgErr] = useState(false);
+  const [avatarBusy, setAvatarBusy] = useState(false);
+  const [profileNotice, setProfileNotice] = useState('');
+  const [profileError, setProfileError] = useState('');
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    setName(state.profile.displayName);
+    setUni(state.profile.university);
+    setSem(state.profile.semester);
+  }, [state.profile.displayName, state.profile.university, state.profile.semester]);
 
   const badges = useMemo(() => {
     const earned: { title: string; detail: string }[] = [];
@@ -324,37 +335,129 @@ export const UserProfilePage: React.FC = () => {
     return earned;
   }, [state.transactions.length, state.habits, state.courses.length, state.agentRuns.length]);
 
+  const handleAvatarChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setAvatarBusy(true);
+    setProfileError('');
+    setProfileNotice('');
+    try {
+      const dataUrl = await resizeImageToAvatarDataUrl(file);
+      await saveProfileAvatar(dataUrl);
+      setImgErr(false);
+      setProfileNotice('Profile photo updated.');
+    } catch (err) {
+      setProfileError(err instanceof Error ? err.message : 'Unable to upload profile photo.');
+    } finally {
+      setAvatarBusy(false);
+    }
+  };
+
+  const handleRemoveAvatar = async () => {
+    setAvatarBusy(true);
+    setProfileError('');
+    setProfileNotice('');
+    try {
+      await saveProfileAvatar(null);
+      setImgErr(false);
+      setProfileNotice('Custom photo removed.');
+    } catch (err) {
+      setProfileError(err instanceof Error ? err.message : 'Unable to remove profile photo.');
+    } finally {
+      setAvatarBusy(false);
+    }
+  };
+
+  const avatarSrc = state.profile.avatarUrl || '/src/assets/images/pakistan_student_portrait_1797611660892.jpg';
+
   return (
     <div className="max-w-3xl space-y-6">
       <div className="ls-card p-6 flex flex-col sm:flex-row items-center gap-6">
-        <div className="w-24 h-24 rounded-2xl overflow-hidden border border-black/12 dark:border-white/15 shrink-0 bg-[#f3f3f3] dark:bg-[#262626]">
-          {!imgErr ? (
-            <img
-              src="/src/assets/images/pakistan_student_portrait_1797611660892.jpg"
-              alt={state.profile.displayName}
-              referrerPolicy="no-referrer"
-              onError={() => setImgErr(true)}
-              className="w-full h-full object-cover"
-            />
-          ) : (
-            <div className="w-full h-full flex items-center justify-center font-bold text-2xl text-[#3a843f] dark:text-[#53b559]">
-              {state.profile.displayName.slice(0, 2).toUpperCase()}
-            </div>
-          )}
+        <div className="relative group shrink-0">
+          <div className="w-24 h-24 rounded-2xl overflow-hidden border border-black/12 dark:border-white/15 bg-[#f3f3f3] dark:bg-[#262626]">
+            {!imgErr || state.profile.avatarUrl ? (
+              <img
+                src={avatarSrc}
+                alt={state.profile.displayName}
+                referrerPolicy="no-referrer"
+                onError={() => setImgErr(true)}
+                className="w-full h-full object-cover"
+              />
+            ) : (
+              <div className="w-full h-full flex items-center justify-center font-bold text-2xl text-[#3a843f] dark:text-[#53b559]">
+                {state.profile.displayName.slice(0, 2).toUpperCase()}
+              </div>
+            )}
+          </div>
+          <button
+            type="button"
+            disabled={avatarBusy}
+            onClick={() => fileInputRef.current?.click()}
+            aria-label="Change profile picture"
+            className="absolute -bottom-1.5 -right-1.5 w-8 h-8 rounded-full bg-[#0d0d0d] dark:bg-white text-white dark:text-[#0d0d0d] border border-white/20 dark:border-black/15 flex items-center justify-center shadow-sm hover:scale-105 transition-transform disabled:opacity-60"
+          >
+            {avatarBusy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Camera className="w-3.5 h-3.5" />}
+          </button>
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept="image/png,image/jpeg,image/webp,image/gif"
+            className="hidden"
+            onChange={(e) => void handleAvatarChange(e)}
+          />
         </div>
+
         <div className="flex-1 text-center sm:text-left">
           <h1 className="text-xl font-bold font-display">{state.profile.displayName}</h1>
           <p className="text-sm text-[#5d5d5d] dark:text-[#afafaf]">{state.profile.email}</p>
           <p className="mt-2 text-xs font-mono text-[#3a843f] dark:text-[#53b559]">
             Experience: {state.profile.gamificationXp} XP · {badges.length} Milestones Unlocked
           </p>
+          <div className="mt-3 flex flex-wrap items-center justify-center sm:justify-start gap-2">
+            <button
+              type="button"
+              disabled={avatarBusy}
+              onClick={() => fileInputRef.current?.click()}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg ls-btn-secondary text-xs font-semibold disabled:opacity-60"
+            >
+              <Upload className="w-3.5 h-3.5" />
+              {avatarBusy ? 'Uploading...' : 'Upload Photo'}
+            </button>
+            {state.profile.avatarUrl && (
+              <button
+                type="button"
+                disabled={avatarBusy}
+                onClick={() => void handleRemoveAvatar()}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-rose-300/60 dark:border-rose-800/60 text-xs font-medium text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 disabled:opacity-60"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                Remove
+              </button>
+            )}
+          </div>
         </div>
       </div>
 
+      {profileNotice && (
+        <div className="rounded-lg border border-[#3a843f]/40 bg-[#53b559]/10 p-3 text-xs text-[#2c6732] dark:text-[#83d197]">
+          {profileNotice}
+        </div>
+      )}
+
+      {profileError && (
+        <div className="rounded-lg border border-rose-300 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/30 p-3 text-xs text-rose-600 dark:text-rose-300">
+          {profileError}
+        </div>
+      )}
+
       <form
-        onSubmit={(e) => {
+        onSubmit={async (e) => {
           e.preventDefault();
-          void updateProfile({ displayName: name, university: uni, semester: sem });
+          setProfileError('');
+          setProfileNotice('');
+          await updateProfile({ displayName: name.trim() || 'LifeSync User', university: uni.trim(), semester: sem.trim() });
+          setProfileNotice('Profile details saved.');
         }}
         className="ls-card p-6 space-y-4"
       >

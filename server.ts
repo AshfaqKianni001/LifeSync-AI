@@ -32,8 +32,80 @@ if (firebaseProjectId && !getApps().length) {
 
 const ai = new GoogleGenAI({
   apiKey: process.env.GEMINI_API_KEY,
-  httpOptions: { headers: { 'User-Agent': 'aistudio-build' }, timeout: 25_000 },
+  httpOptions: { headers: { 'User-Agent': 'aistudio-build' }, timeout: 60_000 },
 });
+
+function parseGeminiJson<T = Record<string, unknown>>(rawText: string | undefined, fallback: T): T {
+  const cleaned = (rawText ?? '')
+    .trim()
+    .replace(/^```(?:json)?\s*/i, '')
+    .replace(/\s*```$/i, '')
+    .trim();
+  if (!cleaned) return fallback;
+  return JSON.parse(cleaned) as T;
+}
+
+function isRetryableGeminiError(error: unknown): boolean {
+  const raw = (error instanceof Error ? error.message : String(error ?? '')).toLowerCase();
+  return (
+    raw.includes('429') ||
+    raw.includes('resource_exhausted') ||
+    raw.includes('rate limit') ||
+    raw.includes('503') ||
+    raw.includes('unavailable') ||
+    raw.includes('high demand') ||
+    raw.includes('timeout')
+  );
+}
+
+type NonStreamingInteractionParams = {
+  input: string | Array<Record<string, unknown>>;
+  system_instruction?: string;
+  generation_config?: Record<string, unknown>;
+  response_format?: Record<string, unknown>;
+  store?: boolean;
+};
+
+async function createInteractionWithFallback(
+  params: NonStreamingInteractionParams
+): Promise<{ output_text?: string }> {
+  const candidates: Array<{ model: string; thinkingLevel: 'minimal' | 'low' }> = [
+    { model: 'gemini-3.5-flash-lite', thinkingLevel: 'minimal' },
+    { model: 'gemini-4-hydrogen', thinkingLevel: 'low' },
+  ];
+
+  let lastError: unknown;
+  for (const candidate of candidates) {
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        const res = await ai.interactions.create({
+          ...params,
+          model: candidate.model,
+          generation_config: {
+            ...(params.generation_config ?? {}),
+            thinking_level: candidate.thinkingLevel,
+          },
+          stream: false,
+          store: false,
+        } as unknown as Parameters<typeof ai.interactions.create>[0]);
+        return res as { output_text?: string };
+      } catch (err) {
+        lastError = err;
+        const msg = err instanceof Error ? err.message : String(err ?? '');
+        // If daily quota is exhausted on this model, immediately try next model without waiting
+        if (msg.toLowerCase().includes('requests per day')) {
+          break;
+        }
+        if (isRetryableGeminiError(err) && attempt === 0) {
+          await new Promise((r) => setTimeout(r, 800));
+          continue;
+        }
+        break;
+      }
+    }
+  }
+  throw lastError;
+}
 
 function mapGeminiError(error: unknown, fallbackMessage: string): { status: number; message: string } {
   const raw = error instanceof Error ? error.message : String(error ?? fallbackMessage);
@@ -193,11 +265,9 @@ User Request: ${message.trim()}
 Authorized User Context (JSON):
 ${JSON.stringify(contextSnapshot ?? {}, null, 2).slice(0, 14000)}`;
 
-      const interaction = await ai.interactions.create({
-        model: 'gemini-4-hydrogen',
+      const interaction = await createInteractionWithFallback({
         system_instruction: systemInstruction,
         input: promptInput,
-        generation_config: { thinking_level: 'low' },
         store: false,
         response_format: {
           type: 'text',
@@ -248,11 +318,18 @@ ${JSON.stringify(contextSnapshot ?? {}, null, 2).slice(0, 14000)}`;
         },
       });
 
-      const rawText = interaction.output_text?.trim() || '{}';
-      const parsed = JSON.parse(rawText);
+      const parsed = parseGeminiJson<{
+        reply?: string;
+        dailyBriefing?: string;
+        involvedAgents?: unknown[];
+        proposedActions?: unknown[];
+      }>(interaction.output_text, {});
       const latencyMs = Math.round(performance.now() - start);
       return res.json({
-        ...parsed,
+        reply: parsed.reply || 'Orchestration completed.',
+        dailyBriefing: parsed.dailyBriefing || parsed.reply || 'Orchestration completed.',
+        involvedAgents: Array.isArray(parsed.involvedAgents) ? parsed.involvedAgents : [],
+        proposedActions: Array.isArray(parsed.proposedActions) ? parsed.proposedActions : [],
         latencyMs,
         timestamp: new Date().toISOString(),
       });
@@ -289,10 +366,8 @@ ${JSON.stringify(contextSnapshot ?? {}, null, 2).slice(0, 14000)}`;
         ? `Extract receipt/bill details from "${fileName ?? 'receipt'}". Identify merchant/title, total amount as a number, category (Food, Transport, Utilities, Education, Shopping, Health, Other), suggested wallet (Cash, Bank, Easypaisa, JazzCash), date (YYYY-MM-DD), extractedText, and concise summary.`
         : `Analyze document "${fileName ?? 'document'}". Extract key text, detect any expiry or deadline date (YYYY-MM-DD or empty string), classify category (Academic, Certificate, CV/Resume, Receipt, Bill, Personal), and provide a clear bulleted summary.`;
 
-      const interaction = await ai.interactions.create({
-        model: 'gemini-4-hydrogen',
+      const interaction = await createInteractionWithFallback({
         input: [contentBlock, { type: 'text', text: prompt }],
-        generation_config: { thinking_level: 'low' },
         store: false,
         response_format: {
           type: 'text',
@@ -314,7 +389,7 @@ ${JSON.stringify(contextSnapshot ?? {}, null, 2).slice(0, 14000)}`;
         },
       });
 
-      const parsed = JSON.parse(interaction.output_text?.trim() || '{}');
+      const parsed = parseGeminiJson(interaction.output_text, {});
       return res.json(parsed);
     } catch (error) {
       console.error('OCR error:', error);
@@ -343,11 +418,9 @@ ${String(materialText).slice(0, 10000)}
 Student Question / Focus:
 ${String(question).slice(0, 1000)}`;
 
-      const interaction = await ai.interactions.create({
-        model: 'gemini-4-hydrogen',
+      const interaction = await createInteractionWithFallback({
         system_instruction: instruction,
         input: prompt,
-        generation_config: { thinking_level: 'low' },
         store: false,
         response_format: {
           type: 'text',
@@ -386,8 +459,16 @@ ${String(question).slice(0, 1000)}`;
         },
       });
 
-      const parsed = JSON.parse(interaction.output_text?.trim() || '{}');
-      return res.json(parsed);
+      const parsed = parseGeminiJson<{
+        explanation?: string;
+        quiz?: unknown[];
+        flashcards?: unknown[];
+      }>(interaction.output_text, {});
+      return res.json({
+        explanation: parsed.explanation || 'Study summary ready.',
+        quiz: Array.isArray(parsed.quiz) ? parsed.quiz : [],
+        flashcards: Array.isArray(parsed.flashcards) ? parsed.flashcards : [],
+      });
     } catch (error) {
       console.error('Study AI error:', error);
       const mapped = mapGeminiError(error, 'Failed to generate study assistance.');

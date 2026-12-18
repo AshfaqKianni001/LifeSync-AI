@@ -253,9 +253,17 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
               onClick={() => navigate('profile')}
               className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl bg-black/[0.04] dark:bg-[#1b1b1b] border border-black/6 dark:border-white/8 text-left hover:border-black/15 dark:hover:border-white/20 transition-colors"
             >
-              <div className="w-7 h-7 rounded-full bg-[#3a843f] text-white text-xs font-semibold flex items-center justify-center shrink-0">
-                {initials}
-              </div>
+              {state.profile.avatarUrl ? (
+                <img
+                  src={state.profile.avatarUrl}
+                  alt={state.profile.displayName}
+                  className="w-7 h-7 rounded-full object-cover shrink-0 border border-black/10 dark:border-white/15"
+                />
+              ) : (
+                <div className="w-7 h-7 rounded-full bg-[#3a843f] text-white text-xs font-semibold flex items-center justify-center shrink-0">
+                  {initials}
+                </div>
+              )}
               <div className="min-w-0 flex-1">
                 <p className="text-xs font-semibold truncate">{state.profile.displayName}</p>
                 <p className="text-[11px] text-[#5d5d5d] dark:text-[#afafaf] truncate font-mono tabular-nums">

@@ -42,6 +42,7 @@ export interface UserProfile {
   semester: string;
   gamificationXp: number;
   dashboardWidgets?: string[];
+  avatarUrl?: string;
 }
 
 export interface Transaction {
