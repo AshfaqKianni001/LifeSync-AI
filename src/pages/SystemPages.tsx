@@ -4,12 +4,13 @@ import { Award, Bell, Camera, Check, Download, Loader2, ShieldAlert, Trash2, Upl
 import { useLifeSync } from '../context/LifeSyncContext';
 import { formatMoney } from '../lib/currency';
 import { resizeImageToAvatarDataUrl } from '../lib/imageUtils';
+import { exportAnalyticsPdf } from '../lib/pdfReport';
 import { PAKISTAN_CITIES, PRAYER_METHODS } from '../lib/prayerTimes';
 import { computeProductivityScore, forecastMonthlyExpenses } from '../lib/predictions';
 import type { CurrencyCode } from '../types/lifesync';
 
 export const AnalyticsReportsPage: React.FC = () => {
-  const { state, theme, exportAllDataJson } = useLifeSync();
+  const { state, theme } = useLifeSync();
   const productivity = useMemo(
     () => computeProductivityScore(state.tasks, state.habits, state.assignments),
     [state.tasks, state.habits, state.assignments]
@@ -26,14 +27,8 @@ export const AnalyticsReportsPage: React.FC = () => {
     [productivity]
   );
 
-  const handleDownloadJson = () => {
-    const blob = new Blob([exportAllDataJson()], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `lifesync-export-${new Date().toISOString().slice(0, 10)}.json`;
-    a.click();
-    URL.revokeObjectURL(url);
+  const handleDownloadPdf = () => {
+    exportAnalyticsPdf(state, productivity, forecast);
   };
 
   return (
@@ -46,11 +41,11 @@ export const AnalyticsReportsPage: React.FC = () => {
           </p>
         </div>
         <button
-          onClick={handleDownloadJson}
+          onClick={handleDownloadPdf}
           className="inline-flex items-center gap-2 px-4 py-2 rounded-lg ls-btn-primary text-xs font-semibold"
         >
           <Download className="w-4 h-4" />
-          Export Full JSON
+          Export Full PDF
         </button>
       </div>
 
