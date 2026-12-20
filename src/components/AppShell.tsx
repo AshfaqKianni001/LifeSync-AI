@@ -58,13 +58,13 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
   } = useLifeSync();
 
   const isOnline = useOnlineStatus();
-  const { isInstallable, isInstalled, isIOS, install } = usePWAInstall();
+  const { isInstallable, isInstalled, isIOS, isAndroid, install } = usePWAInstall();
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({});
   const [cmdOpen, setCmdOpen] = useState(false);
   const [cmdQuery, setCmdQuery] = useState('');
-  const [showIosGuide, setShowIosGuide] = useState(false);
+  const [showMobileGuide, setShowMobileGuide] = useState(false);
 
   const unreadCount = useMemo(
     () => state.notifications.filter((n) => !n.read).length,
@@ -383,12 +383,13 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
               </button>
             )}
 
-            {!isInstalled && !isInstallable && isIOS && (
+            {!isInstalled && !isInstallable && (isIOS || isAndroid) && (
               <button
-                onClick={() => setShowIosGuide(true)}
+                onClick={() => setShowMobileGuide(true)}
                 className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-black/12 dark:border-white/15 text-xs font-medium whitespace-nowrap"
               >
-                Install iOS
+                <Download className="w-3.5 h-3.5" />
+                Install
               </button>
             )}
 
@@ -467,17 +468,28 @@ export const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) 
         </div>
       )}
 
-      {/* iOS PWA Guide Modal */}
-      {showIosGuide && (
+      {/* Mobile PWA Guide Modal (iOS Safari & Android) */}
+      {showMobileGuide && (
         <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
           <div className="w-full max-w-sm rounded-2xl bg-white dark:bg-[#1b1b1b] border border-black/12 dark:border-white/15 p-6">
-            <h3 className="text-base font-semibold font-display">Install LifeSync AI on iOS</h3>
-            <p className="mt-2 text-sm text-[#5d5d5d] dark:text-[#cdcdcd]">
-              1. Tap the <strong>Share</strong> icon in Safari.<br />
-              2. Scroll down and select <strong>Add to Home Screen</strong>.
-            </p>
+            <h3 className="text-base font-semibold font-display">
+              {isIOS ? 'Install LifeSync AI on iPhone / iPad' : 'Install LifeSync AI on Android'}
+            </h3>
+            {isIOS ? (
+              <p className="mt-2 text-sm text-[#5d5d5d] dark:text-[#cdcdcd]">
+                1. Open this page in <strong>Safari</strong>.<br />
+                2. Tap the <strong>Share</strong> icon.<br />
+                3. Scroll down and select <strong>Add to Home Screen</strong>.
+              </p>
+            ) : (
+              <p className="mt-2 text-sm text-[#5d5d5d] dark:text-[#cdcdcd]">
+                1. Open this page in <strong>Chrome</strong> (avoid in-app browsers like WhatsApp).<br />
+                2. Tap the <strong>⋮</strong> menu in the top-right corner.<br />
+                3. Select <strong>Install app</strong> or <strong>Add to Home screen</strong>.
+              </p>
+            )}
             <button
-              onClick={() => setShowIosGuide(false)}
+              onClick={() => setShowMobileGuide(false)}
               className="mt-4 w-full py-2 rounded-lg ls-btn-primary text-sm font-medium"
             >
               Got it

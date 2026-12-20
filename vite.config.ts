@@ -12,15 +12,20 @@ export default defineConfig(() => {
       tailwindcss(),
       VitePWA({
         registerType: 'autoUpdate',
-        includeAssets: ['icon.svg', 'apple-touch-icon.png', 'pwa-192x192.png', 'pwa-512x512.png'],
+        includeAssets: [],
         manifest: {
           id: '/',
           name: 'LifeSync AI — Personal Operating System',
           short_name: 'LifeSync AI',
           description: 'One platform. Your entire life. Finance, university academics, productivity, family coordination, and multi-agent AI.',
-          theme_color: '#7C3AED',
+          theme_color: '#3a843f',
           background_color: '#0B1020',
           display: 'standalone',
+          orientation: 'any',
+          lang: 'en',
+          dir: 'ltr',
+          prefer_related_applications: false,
+          categories: ['productivity', 'finance', 'education'],
           start_url: '/',
           scope: '/',
           icons: [
